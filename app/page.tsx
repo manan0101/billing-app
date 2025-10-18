@@ -1,103 +1,218 @@
-import Image from "next/image";
+"use client";
+import React, { useState, useRef, useEffect } from "react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import jsQR from "jsqr";
 
-export default function Home() {
+const products = [
+  { id: "1", name: "Apple", price: 50 },
+  { id: "2", name: "Banana", price: 30 },
+  { id: "3", name: "Milk", price: 60 },
+  { id: "4", name: "Bread", price: 40 },
+  { id: "5", name: "Butter", price: 80 },
+];
+
+interface BillItem {
+  id: string;
+  name: string;
+  price: number;
+  quantity: number;
+}
+
+export default function BillingApp() {
+  const [billItems, setBillItems] = useState<BillItem[]>([]);
+  const [showScanner, setShowScanner] = useState(false);
+  const [manualProduct, setManualProduct] = useState("");
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [cameraActive, setCameraActive] = useState(false);
+
+  // ✅ Start Camera
+  const startCamera = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        setCameraActive(true);
+      }
+    } catch (error) {
+      console.error("Camera error:", error);
+      alert("Failed to access camera. Please allow camera permissions.");
+    }
+  };
+
+  // ✅ Stop Camera
+  const stopCamera = () => {
+    if (videoRef.current && videoRef.current.srcObject) {
+      const stream = videoRef.current.srcObject as MediaStream;
+      stream.getTracks().forEach((track) => track.stop());
+      videoRef.current.srcObject = null;
+      setCameraActive(false);
+    }
+  };
+
+  // ✅ When QR Scanner Opens
+  useEffect(() => {
+    if (showScanner) {
+      startCamera();
+    } else {
+      stopCamera();
+    }
+  }, [showScanner]);
+
+  // ✅ QR Scanning Loop
+  useEffect(() => {
+    let scanInterval: NodeJS.Timeout;
+
+    const scanFrame = () => {
+      if (!videoRef.current || !cameraActive) return;
+      const video = videoRef.current;
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d");
+      if (!context) return;
+
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(imageData.data, canvas.width, canvas.height);
+
+      if (code && code.data) {
+        simulateScanResult(code.data.trim());
+      } else {
+        scanInterval = setTimeout(scanFrame, 400);
+      }
+    };
+
+    if (showScanner && cameraActive) {
+      scanInterval = setTimeout(scanFrame, 1000);
+    }
+
+    return () => clearTimeout(scanInterval);
+  }, [showScanner, cameraActive]);
+
+  // ✅ Simulate QR Scan Result
+  const simulateScanResult = (productId: string) => {
+    const product = products.find((p) => p.id === productId);
+    if (product) {
+      setBillItems((prev) => {
+        const existing = prev.find((item) => item.id === product.id);
+        if (existing) {
+          return prev.map((item) =>
+            item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
+          );
+        }
+        return [...prev, { ...product, quantity: 1 }];
+      });
+      alert(`✅ ${product.name} added to bill`);
+      setShowScanner(false);
+      stopCamera();
+    } else {
+      console.warn("Unknown QR:", productId);
+    }
+  };
+
+  // ✅ Add Product Manually
+  const addProductManually = () => {
+    const product = products.find((p) => p.id === manualProduct);
+    if (product) {
+      setBillItems((prev) => {
+        const existing = prev.find((item) => item.id === product.id);
+        if (existing) {
+          return prev.map((item) =>
+            item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
+          );
+        }
+        return [...prev, { ...product, quantity: 1 }];
+      });
+      setManualProduct("");
+    } else {
+      alert("❌ Invalid Product ID");
+    }
+  };
+
+  // ✅ Bill Totals
+  const totalAmount = billItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+
+  // ✅ Generate PDF Bill
+  const generateBill = () => {
+    const billText = `
+      Customer Bill
+      ----------------------------
+      ${billItems
+        .map((item) => `${item.name} x ${item.quantity} = ₹${item.price * item.quantity}`)
+        .join("\n")}
+      ----------------------------
+      Total: ₹${totalAmount}
+    `;
+
+    const blob = new Blob([billText], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "bill.txt";
+    link.click();
+  };
+
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+    <div className="p-6 max-w-lg mx-auto space-y-6">
+      <h1 className="text-3xl font-bold text-center mb-4">🧾 Smart Billing System</h1>
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+      {/* QR Scan & Manual Entry */}
+      <Card className="p-4 space-y-3 text-center">
+        <Button onClick={() => setShowScanner(true)}>📷 Scan QR</Button>
+
+        <div className="flex items-center justify-center space-x-2">
+          <Input
+            placeholder="Enter Product ID (1–5)"
+            value={manualProduct}
+            onChange={(e) => setManualProduct(e.target.value)}
+          />
+          <Button onClick={addProductManually}>Add</Button>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+      </Card>
+
+      {/* Bill List */}
+      <Card className="p-4">
+        <h2 className="text-xl font-semibold mb-3">🛒 Current Bill</h2>
+        <CardContent>
+          {billItems.length === 0 ? (
+            <p className="text-gray-500 text-center">No products added yet.</p>
+          ) : (
+            <ul className="space-y-2">
+              {billItems.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex justify-between border-b pb-1 text-sm font-medium"
+                >
+                  <span>{item.name}</span>
+                  <span>
+                    ₹{item.price} × {item.quantity} = ₹{item.price * item.quantity}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <hr className="my-3" />
+          <p className="text-lg font-bold text-right">Total: ₹{totalAmount}</p>
+        </CardContent>
+      </Card>
+
+      {/* Generate Bill */}
+      <Button className="w-full" onClick={generateBill} disabled={!billItems.length}>
+        💰 Generate Bill
+      </Button>
+
+      {/* QR Scanner Modal */}
+      {showScanner && (
+        <div className="fixed inset-0 bg-black bg-opacity-80 flex flex-col items-center justify-center z-50">
+          <video ref={videoRef} autoPlay playsInline className="w-80 rounded-xl shadow-lg" />
+          <Button className="mt-4 bg-red-500 hover:bg-red-600" onClick={() => setShowScanner(false)}>
+            ❌ Close Scanner
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
